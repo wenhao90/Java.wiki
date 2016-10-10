@@ -1,5 +1,3 @@
-java 集合框架详解
-
 java集合框架位于java.util包下，主要有两类Collection和Map，Collection，Map类是其框架类型的根接口。
 Collection又分为List和Set两个子类。
 
