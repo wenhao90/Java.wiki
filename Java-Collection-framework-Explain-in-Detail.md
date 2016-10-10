@@ -1,15 +1,16 @@
-java集合框架位于java.util包下，主要有两类Collection和Map，Collection，Map类是其框架类型的根接口。
-Collection又分为List和Set两个子类。
+>java集合框架位于java.util包下，主要有两类：Collection和Map。Collection，Map接口是其框架类型的根接口，Collection又分为List和Set两个分支子接口。
 
-API的描述为：
-Collection(集合)：Collection 层次结构中的根接口。Collection 表示一组对象，这些对象也称为 collection 的元素。一些 collection 允许有重复的元素，而另一些则不允许。一些collection 是有序的，而另一些则是无序的。JDK不提供此接口的任何直接 实现：它提供更具体的子接口（如 Set 和 List）实现。此接口通常用来传递 collection，并在需要最大普遍性的地方操作这些 collection。
+###### 它们API的描述为：
+###### Collection(集合)：
+Collection 层次结构中的根接口。Collection 表示一组对象，这些对象也称为 collection 的元素。一些 collection 允许有重复的元素，而另一些则不允许。一些collection 是有序的，而另一些则是无序的。JDK不提供此接口的任何直接实现：它提供更具体的子接口（如 Set 和 List）实现。此接口通常用来传递 Collection，并在需要最大普遍性的地方操作这些 Collection。
 
-List(序列)：有序的 collection（也称为序列）。
-此接口的用户可以对列表中每个元素的插入位置进行精确地控制。
+###### List(序列)：
+有序的 collection（也称为序列），此接口的用户可以对列表中每个元素的插入位置进行精确地控制。
 用户可以根据元素的整数索引（在列表中的位置,从0开始）访问元素，并搜索列表中的元素。
 与Set不同，List通常允许重复的元素。更确切地讲，列表通常允许满足 e1.equals(e2) 的元素对 e1 和 e2，并且如果列表本身允许 null 元素的话，通常它们允许多个 null 元素。
 
-Set(集)：一个不包含重复元素的collection。更确切地讲，set不包含满足 e1.equals(e2) 的元素对 e1 和 e2，并且最多包含一个 null 元素。正如其名称所暗示的，此接口模仿了数学上的 set 抽象。
+###### Set(集)：
+一个不包含重复元素的collection。更确切地讲，set不包含满足 e1.equals(e2) 的元素对 e1 和 e2，并且最多包含一个 null 元素。正如其名称所暗示的，此接口模仿了数学上的 set 抽象。
 
 Map：将键(key)映射到值(value)的对象。一个映射不能包含重复的键；每个键最多只能映射到一个值。此接口取代 Dictionary 类，后者完全是一个抽象类，而不是一个接口。
 Map 接口提供三种视图，允许以键集、值集或键-值映射关系集的形式查看某个映射的内容。映射顺序定义为迭代器在映射的collection 视图上返回其元素的顺序。
@@ -170,4 +171,3 @@ ConcurrentSkipListMap:
 http://www.cnblogs.com/xiohao/p/4309462.html
 http://blog.csdn.net/hengyunabc/article/details/7657995
 http://blog.csdn.net/qq_33290787/article/details/51781036
-
