@@ -1,7 +1,3 @@
-原文链接：
-1. http://www.ibm.com/developerworks/cn/java/j-jtp10264/index.html (中文)
-2. http://www.ibm.com/developerworks/java/library/j-jtp10264/?S_TACT=105AGX52&S_CMP=cn-a-j (英文)
-
 > 新的锁定类(ReentrantLock )提高了同步性 ———— 但还不能现在就抛弃synchronized
 
 JDK 5.0为开发人员开发高性能的并发应用程序提供了一些很有效的新选择。例如， java.util.concurrent.lock 中的类 **ReentrantLock** 被作为 Java 语言中 synchronized 功能的替代，它**具有相同的内存语义、相同的锁定**，但在**争用条件下却有更好的性能**。<br/>
@@ -52,7 +48,7 @@ finally {
 除此之外，与目前的 synchronized 实现相比，**争用下的 ReentrantLock 实现更具可伸缩性**。（在未来的 JVM 版本中，synchronized 的争用性能很有可能会获得提高。）这意味着当许多线程都在争用同一个锁时，使用 ReentrantLock 的总体开支通常要比 synchronized 少得多。
 
 > **synchronized关键字和ReentrantLock类的比较：synchronized无需手动释放lock，但是不具备ReentrantLock 时间锁等候、可中断锁等候、无块结构锁、多个条件变量或者轮询锁等一系列特性，并且ReentrantLock在线程争用的情况下有更好的可伸缩性。**
-***
+
 
 ## 比较 ReentrantLock 和 synchronized 的可伸缩性
 
@@ -65,7 +61,6 @@ Tim Peierls 用一个简单的线性全等伪随机数生成器（PRNG）构建�
 
 图 1 和图 2 中的图表以每秒调用数为单位显示了吞吐率，把不同的实现调整到 1 线程 synchronized 的情况。每个实现都相对迅速地集中在某个稳定状态的吞吐率上，该状态通常要求处理器得到充分利用，把大多数的处理器时间都花在处理实际工作（计算机随机数）上，只有小部分时间花在了线程调度开支上。您会注意到，synchronized 版本在处理任何类型的争用时，表现都相当差，而 Lock 版本在调度的开支上花的时间相当少，从而为更高的吞吐率留下空间，实现了更有效的 CPU 利用。
 
-***
 
 ## 条件变量
 
@@ -73,7 +68,6 @@ Tim Peierls 用一个简单的线性全等伪随机数生成器（PRNG）构建�
 
 通知与锁定之间有一个交互 —— 为了在对象上 wait 或 notify ，您必须持有该对象的锁。就像 Lock 是同步的概括一样， Lock 框架包含了对 wait 和 notify 的概括，这个概括叫作 **条件（Condition）** 。 Lock 对象则充当绑定到这个锁的条件变量的工厂对象，与标准的 wait 和 notify 方法不同，对于指定的 Lock ，可以有不止一个条件变量与它关联。这样就简化了许多并发算法的开发。例如， 条件（Condition） 的 Javadoc 显示了一个有界缓冲区实现的示例，该示例使用了两个条件变量，“not full”和“not empty”，它比每个 lock 只用一个 wait 设置的实现方式可读性要好一些（而且更有效）。 Condition 的方法与 wait 、 notify 和 notifyAll 方法类似，分别命名为 await 、 signal 和 signalAll ，因为它们不能覆盖 Object 上的对应方法。
 
-***
 
 ## 这不公平
 
@@ -90,7 +84,6 @@ Tim Peierls 用一个简单的线性全等伪随机数生成器（PRNG）构建�
 
 #### 图 4. 使用 1 个 CPU 时的同步、协商锁和公平锁的相对吞吐率
 
-***
 
 ## 处处都好？
 
@@ -109,8 +102,11 @@ Tim Peierls 用一个简单的线性全等伪随机数生成器（PRNG）构建�
 既然如此，我们什么时候才应该使用 ReentrantLock 呢？答案非常简单 —— 在确实**需要一些 synchronized 所没有的特性**的时候，比如**时间锁等候、可中断锁等候、无块结构锁、多个条件变量或者轮询锁**。 ReentrantLock 还具有可伸缩性的好处，应当在**高度争用**的情况下使用它，但是请记住，大多数 synchronized 块几乎从来没有出现过争用，所以可以把高度争用放在一边。<br/>
 我建议用 synchronized 开发，直到确实证明 synchronized 不合适，而不要仅仅是假设如果使用 ReentrantLock “性能会更好”。请记住，这些是供高级用户使用的高级工具。（而且，真正的高级用户喜欢选择能够找到的最简单工具，直到他们认为简单的工具不适用为止。）。一如既往，首先要把事情做好，然后再考虑是不是有必要做得更快。
 
-***
 
 ## 结束语
 
 Lock 框架是同步的兼容替代品，它提供了 synchronized 没有提供的许多特性，它的实现在争用下提供了更好的性能。但是，这些明显存在的好处，还不足以成为用 ReentrantLock 代替 synchronized 的理由。相反，应当根据您是否 需要 ReentrantLock 的能力来作出选择。大多数情况下，您不应当选择它 —— synchronized 工作得很好，可以在所有 JVM 上工作，更多的开发人员了解它，而且不太容易出错。只有在真正需要 Lock 的时候才用它。在这些情况下，您会很高兴拥有这款工具。
+
+原文链接：
+1. http://www.ibm.com/developerworks/cn/java/j-jtp10264/index.html (中文)
+2. http://www.ibm.com/developerworks/java/library/j-jtp10264/?S_TACT=105AGX52&S_CMP=cn-a-j (英文)
