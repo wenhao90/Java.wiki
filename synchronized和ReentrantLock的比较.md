@@ -1,3 +1,4 @@
+# Java 理论与实践: JDK 5.0 中更灵活、更具可伸缩性的锁定机制
 > 新的锁定类(ReentrantLock )提高了同步性 ———— 但还不能现在就抛弃synchronized
 
 JDK 5.0为开发人员开发高性能的并发应用程序提供了一些很有效的新选择。例如， java.util.concurrent.lock 中的类 **ReentrantLock** 被作为 Java 语言中 synchronized 功能的替代，它**具有相同的内存语义、相同的锁定**，但在**争用条件下却有更好的性能**。<br/>
