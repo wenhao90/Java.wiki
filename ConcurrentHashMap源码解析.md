@@ -29,7 +29,7 @@ public class Test1 {
 }
 ```
 上面的代码，当线程1执行foo方法的时候，线程2访问getA和getB会得到什么样的结果？ <br/>
-答案是：A B C D 都有
+答案是：**A B C D 都有**
 ```
 A：a=1, b=2  // 都未改变 
 B：a=3, b=4  // 都改变了 
@@ -39,9 +39,9 @@ D：a=1, b=4  //  b改变了，a未改变
 上面的A,B,C都好理解，但是D可能会出乎一些人的预料。
 
 一些不了解JMM的同学可能会问**怎么可能 b=4语句会先于 a=3 执行**？
-这是一个**多线程之间内存可见性（Visibility）顺序不一致**的问题。有两种可能会造成上面的D选项。
+这是一个**多线程之间内存可见性（Visibility）顺序不一致**的问题。有**两种**可能会造成上面的D选项。
 
-## 1. Java编译器的**重排序(Reording)操作**有可能导致**执行顺序和代码顺序**不一致（**重排序**）。
+## 1. 重排序: Java编译器的重排序(Reording)操作有可能导致执行顺序和代码顺序不一致
 
 ######关于Reording：
 > Java语言规范规定了JVM要维护内部线程类似顺序化语义(within-thread as-is-serial semantics)：只要程序的最终结果等同于它在严格的顺序化环境中执行的结果，那么上述所有的行为都是允许的。
@@ -52,16 +52,19 @@ D：a=1, b=4  //  b改变了，a未改变
 
 因为我们例子中的两条赋值语句，并没有依赖关系，无论谁先谁后结果都是一样的，所以就可能有Reordering的情况，这种情况下，对于其他线程来说就可能造成了**可见性顺序不一致**的问题。
 
-## 2.从线程工作内存写回主存时顺序无法保证（内存可见性）。
+## 2. 内存可见性: 从线程工作内存写回主存时顺序无法保证。
 
 下图描述了JVM中主存和线程工作内存之间的交互：
+
+
+
 
 java语言规范(JLS)中对线程和主存互操作定义了6个行为，分别为**load，save，read，write，assign和use**，这些操作行为具有**原子性**，且相互依赖，有明确的调用先后顺序。这个细节也比较繁琐，我们暂不深入追究。先简单认为线程在修改一个变量时，先拷贝入线程工作内存中，在线程工作内存修改后再写回主存(Main Memery)中。
 
 假设例子中Reording后顺序仍与代码中的顺序一致，那么接下来呢？有意思的事情就发生在**线程把Working Copy Memery中的变量写回Main Memery的时刻**。线程1把变量写回Main Memery的过程对线程2的可见性顺序也是无法保证的。<br/>
 上面的列子，a=3; b=4; 这两个语句在 Working Copy Memery中执行后，写回主存的过程对于线程2来说同样可能出现先b=4；后a=3；这样的相反顺序。
 
-## 3.Happens-before 关系
+## 3. Happens-before 关系
 
 正因为上面的那些问题，JMM中一个重要问题就是：如何让多线程之间，对象的状态对于各线程的“可视性”是顺序一致的。它的解决方式就是 **Happens-before 规则**：
 
@@ -78,11 +81,8 @@ JMM为所有程序内部动作定义了一个偏序关系，叫做happens-before
 ⑦ `**终结法则**：一个对象的构造函数的结束happens-before于这个对象finalizer的开始。`<br/>
 ⑧ `**传递性**：如果A happens-before于B，且B happens-before于C，则A happens-before于C`
 
-我们重点关注的是②，③，这两条也是我们通常编程中常用的。<br/>
+**我们重点关注的是②，③，这两条也是我们通常编程中常用的。**<br/>
 后续分析ConcurrenHashMap时也会看到使用到**锁(ReentrantLock)，Volatile，final**等手段来保证happens-before规则的。
-
-使用锁方式实现“Happens-before”是最简单，容易理解的。
-
 
 #### ReentrantLock锁
 早期Java中的锁只有最基本的synchronized，它是一种互斥的实现方式。在Java5之后，增加了一些其它锁，比如**ReentrantLock**，它基本作用和synchronized相似，但提供了更多的操作方式，比如在获取锁时不必像synchronized那样只是傻等，可以**设置定时，轮询，或者中断**，这些方法使得它在获取多个锁的情况可以避免死锁操作。
@@ -90,9 +90,9 @@ JMM为所有程序内部动作定义了一个偏序关系，叫做happens-before
 而我们需要了解的是ReentrantLock的性能相对synchronized来说有很大的提高。（不过据说**Java6**后对synchronized进行了优化，两者已经接近了。）在ConcurrentHashMap中，每个hash区间使用的锁正是**ReentrantLock**。
 
 #### Volatile修饰符
-Volatile可以看做一种轻量级的锁，但又和锁有些不同。
+Volatile可以看做一种轻量级的锁，但又和锁有些不同。  
 1. 它对于多线程，不是一种互斥（mutex）关系。
-2. 用volatile修饰的变量，不能保证该变量状态的改变对于其他线程来说是一种“原子化操作”。
+2. 用volatile修饰的变量，不能保证该变量状态的改变对于其他线程来说是一种“**原子化操作**”。
 
 在Java5之前，JMM对Volatile的定义是：保证读写volatile都直接发生在main memory中，线程的working memory不进行缓存。它只承诺了读和写过程的可见性，并没有对Reording做限制，所以旧的Volatile并不太可靠。在Java5之后，JMM对volatile的语义进行了增强。就是我们看到的③ volatile变量法则。
 
@@ -109,7 +109,7 @@ public static int generateSerialNumber(){
 
 问题出在了 nextSerialNum++ 这条语句上，它不是一个原子化的，实际上是**read-modify-write**三项操作，这就有可能使得在线程1在write之前，线程2也访问到了nextSerialNum，造成了线程1和线程2得到一样的serialNumber。<br/>
 所以，在使用Volatile时，需要注意  
-1. 需不需要互斥；
+1. 需不需要互斥；<br/>
 2. 对象状态的改变是不是原子化的。
 
 #### final 关键字
@@ -141,9 +141,9 @@ public class LazySingleton {
 ```
 我想简单的用对象创建期间的实际场景来分析一下：（注意，这种场景是我个人的理解，所看的资料也是非官方的，不完全保证正确。如果发现不对请指出。
 
-假设线程1执行完(5)时，线程2正好执行到了(2) <br/>
+**假设线程1执行完(5)时，线程2正好执行到了(2)** <br/>
 看看 new LazySingleton(); 这个语句的执行过程： 它不是一个原子操作，实际是由多个步骤，我们从我们关注的角度简化一下，简单的认为它主要有2步操作好了：  
-1. 在内存中分配空间，并将引用指向该内存空间。
+1. 在内存中分配空间，并将引用指向该内存空间。<br/>
 2. 执行对象的初始化的逻辑(和操作)，完成对象的构建。
 
 此时因为线程1和线程2没有用同步，他们之间不存在“Happens-Before”规则的约束，所以在线程1创建LazySingleton对象的 1),2)这两个步骤对于线程2来说会有可能出现1)可见，2)不可见,造成了线程2获取到了一个未创建完整的lazySingleton对象引用，为后边埋下隐患。
@@ -151,6 +151,7 @@ public class LazySingleton {
 之所以这里举到 DCL这个例子，是因为我们后边分析ConcurrentHashMap时，也会遇到相似的情况。<br/>
 对于对象的创建，出于乐观考虑，两个线程之间没有用“Happens-Before规则来约束”另一个线程可能会得到一个未创建完整的对象，这种情况必须要检测，后续分析ConcurrentHashMap时再讨论。
 
+***
 
 ## ConcurrentHashMap
 
@@ -164,15 +165,18 @@ ConcurrentHashMap 在默认并发级别会创建包含 16 个 Segment 对象的�
 
 ConcurrentHashMap中对这个数据结构，针对并发稍微做了一点调整。它把区间按照**并发级别(concurrentLevel)**，分成了若干个**segment**。默认情况下内部按并发级别为16来创建。对于每个segment的容量，默认情况也是16。当然并发级别(concurrentLevel)和每个段(segment)的初始容量都是可以通过构造函数设定的。
 ```
-public class ConcurrentHashMap<K, V> extends AbstractMap<K, V> implements ConcurrentMap<K, V>, Serializable { 
+public class ConcurrentHashMap<K, V> extends AbstractMap<K, V> 
+    implements ConcurrentMap<K, V>, Serializable { 
     /** 
      * 散列映射表的默认初始容量为 16，即初始默认为 16 个桶
      * 在构造函数中没有指定这个参数时，使用本参数
      */ 
     static final 	 int DEFAULT_INITIAL_CAPACITY= 16; 
     /** 
-     * 散列映射表的默认装载因子为 0.75，该值是 table 中包含的 HashEntry 元素的个数与table 数组长度的比值
-     * 当 table 中包含的 HashEntry 元素的个数超过了 table 数组的长度与装载因子的乘积时，将触发再散列
+     * 散列映射表的默认装载因子为 0.75，
+     * 该值是 table 中包含的 HashEntry 元素的个数与table 数组长度的比值
+     * 当 table 中包含的 HashEntry 元素的个数超过了 table 数组的长度与装载因子的乘积时
+     * 将触发再散列
      * 在构造函数中没有指定这个参数时，使用本参数
      */ 
     static final float DEFAULT_LOAD_FACTOR= 0.75f; 
@@ -197,7 +201,8 @@ public class ConcurrentHashMap<K, V> extends AbstractMap<K, V> implements Concur
     /** 
      * 创建一个带有指定初始容量、加载因子和并发级别的新的空映射。
      */ 
-    public ConcurrentHashMap(int initialCapacity, float loadFactor, int concurrencyLevel) { 
+    public ConcurrentHashMap(int initialCapacity, float loadFactor, 
+        int concurrencyLevel) { 
         if(!(loadFactor > 0) || initialCapacity < 0 || concurrencyLevel <= 0) 
             throw new IllegalArgumentException(); 
         if(concurrencyLevel > MAX_SEGMENTS) 
@@ -241,18 +246,23 @@ public class ConcurrentHashMap<K, V> extends AbstractMap<K, V> implements Concur
 创建好默认的ConcurrentHashMap之后，它的结构大致如下图：
 
 
+
+
+
+
 看起来只是把以前HashTable的一个hash bucket创建了16份而已。有什么特别的吗？没啥特别的。
 
 继续看每个segment是怎么定义的：
 ```
-static final class Segment<K,V> extends **ReentrantLock** implements Serializable
+static final class Segment<K,V> extends ReentrantLock implements Serializable
 ```
-Segment继承了ReentrantLock，表明每个segment都可以当做一个锁。（ReentrantLock前文已经提到，不了解的话就把当做synchronized的替代者吧。这样对每个segment中的数据需要同步操作的话都是使用每个segment容器对象自身的锁来实现。只有对全局需要改变时锁定的是所有的segment。
+**Segment继承了ReentrantLock，表明每个segment都可以当做一个锁**。（ReentrantLock前文已经提到，不了解的话就把当做synchronized的替代者吧。这样对每个segment中的数据需要同步操作的话都是使用每个segment容器对象自身的锁来实现。只有对全局需要改变时锁定的是所有的segment。
 
-这种做法，就称之为“**分离锁（lock striping）**”。有必要对“分拆锁”和“分离锁”的概念描述一下：
+这种做法，就称之为“**分离锁（lock striping）**”。有必要对“分拆锁”和“分离锁”的概念描述一下（摘自《Java并发编程实践》）：
 
 > **分拆锁(lock spliting)**就是若原先的程序中多处逻辑都采用同一个锁，但各个逻辑之间又相互独立，就可以拆(Spliting)为使用多个锁，每个锁守护不同的逻辑。 
-> 分拆锁有时候可以被扩展，分成可大可小加锁块的集合，并且它们归属于相互独立的对象，这样的情况就是分离锁(lock striping)。（摘自《Java并发编程实践》）
+
+> 分拆锁有时候可以被扩展，分成可大可小加锁块的集合，并且它们归属于相互独立的对象，这样的情况就是分离锁(lock striping)。
 
 看上去，单是这样就已经能大大提高多线程并发的性能了。还没完，继续看我们关注的get,put,remove这三个函数怎么保证数据同步的。
 
@@ -304,7 +314,8 @@ V get(Object key, int hash) {
 
 考虑一下，如果这个时候，另一个线程恰好新增/删除了entry，或者改变了entry的value，会如何？
 
-先看一下HashEntry类结构。
+先看一下HashEntry类结构。<br/>
+HashEntry 类的定义
 ```
 static final class HashEntry<K,V> {
     final K key;
@@ -343,7 +354,7 @@ value是用volitale修饰的，可以保证读取时获取到的是修改后的�
 
 
 
-如果我们get的也恰巧是e3，可能我们顺着链表刚找到e1，这时另一个线程就执行了删除e3的操作，而我们线程还会继续沿着旧的链表找到e3返回。这里没有办法实时保证了。
+如果我们get的也恰巧是e3，可能我们顺着链表刚找到e1，这时另一个线程就执行了删除e3的操作，而我们线程还会继续沿着旧的链表（删除时会将删除节点之前的数据复制一份到新的HashEntry中）找到e3返回。这里没有办法实时保证了。
 
 我们第①处就判断了count变量，它保障了在 ①处能看到其他线程修改后的。①之后到②之间，如果再次发生了其他线程再删除了entry节点，就没法保证看到最新的了。
 
@@ -423,27 +434,23 @@ V put(K key, int hash, V value, boolean onlyIfAbsent) {
     }
 }
 ```
-注意：这里的加锁操作是针对（键的 hash 值对应的）某个具体的 **Segment**，**锁定的是该 Segment 而不是整个 ConcurrentHashMap**。因为插入键 / 值对操作只是在这个 Segment 包含的某个桶中完成，不需要锁定整个ConcurrentHashMap。此时，其他写线程对另外 15 个Segment 的加锁并不会因为当前线程对这个 Segment 的加锁而阻塞。同时，所有读线程几乎不会因本线程的加锁而阻塞（除非读线程刚好读到这个 Segment 中某个 HashEntry 的 value 域的值为 null，此时需要加锁后重新读取该值）。<br/>
-相比较于 HashTable 和由同步包装器包装的 HashMap每次只能有一个线程执行读或写操作，ConcurrentHashMap 在并发访问性能上有了质的提高。在理想状态下，ConcurrentHashMap 可以支持 16 个线程执行并发写操作（如果并发级别设置为 16），及任意数量线程的读
+注意：这里的加锁操作是针对（键的 hash 值对应的）某个具体的 **Segment**，**锁定的是该 Segment 而不是整个 ConcurrentHashMap**。因为插入键 / 值对操作只是在这个 Segment 包含的某个桶中完成，不需要锁定整个ConcurrentHashMap。此时，其他写线程对另外 15 个Segment 的加锁并不会因为当前线程对这个 Segment 的加锁而阻塞。同时，所有读线程几乎不会因本线程的加锁而阻塞（除非读线程刚好读到这个 **Segment 中某个 HashEntry 的 value 域的值为 null**，此时需要加锁后重新读取该值）。<br/>
+相比较于 HashTable 和由同步包装器包装的 HashMap每次只能有一个线程执行读或写操作，ConcurrentHashMap 在并发访问性能上有了质的提高。在理想状态下，ConcurrentHashMap 可以支持 16 个线程执行并发写操作（如果并发级别设置为 16），及任意数量线程的读操作。
 
 ## 用 HashEntery 对象的不变性来降低读操作对加锁的需求
 
 在代码清单“HashEntry 类的定义”中我们可以看到，HashEntry 中的 **key，hash，next** 都声明为 **final 型**。这意味着，不能把节点添加到链接的中间和尾部，也不能在链接的中间和尾部删除节点。这个特性可以保证：在访问某个节点时，这个节点之后的链接不会被改变。这个特性可以**大大降低处理链表时的复杂性**。
 
-同时，HashEntry 类的 value 域被声明为 Volatile 型，Java 的内存模型可以保证：某个写线程对 value 域的写入马上可以被后续的某个读线程“看”到。在 ConcurrentHashMap 中，不允许用 null 作为键和值，当读线程读到某个 HashEntry 的 value 域的值为 null 时，便知道产生了冲突——发生了重排序现象，需要加锁后重新读入这个 value 值。这些特性互相配合，使得读线程即使在不加锁状态下，也能正确访问 ConcurrentHashMap。
+同时，HashEntry 类的 value 域被声明为 Volatile 型，Java 的内存模型可以保证：某个写线程对 value 域的写入马上可以被后续的某个读线程“看”到。在 ConcurrentHashMap 中，**不允许用 null 作为键和值**，当读线程读到某个 HashEntry 的 value 域的值为 null 时，便知道产生了冲突——发生了重排序现象，需要加锁后重新读入这个 value 值。这些特性互相配合，使得读线程即使在不加锁状态下，也能正确访问 ConcurrentHashMap。
 
 下面我们分别来分析线程写入的两种情形：对散列表做**非结构性修改**的操作和对散列表做**结构性修改**的操作。
 
-1.**非结构性修改操作**： 只是更改某个 HashEntry 的 value 域的值。  
+**1.非结构性修改操作**： 只是更改某个 HashEntry 的 value 域的值。  
 由于对 Volatile 变量的写入操作将与随后对这个变量的读操作进行同步。当一个写线程修改了某个 HashEntry 的 value 域后，另一个读线程读这个值域，Java 内存模型能够保证读线程读取的一定是更新后的值。所以，写线程对链表的非结构性修改能够被后续不加锁的读线程“看到”。
 
-2.结构性修改操作： 实质上是对某个桶指向的链表做结构性修改。如果能够确保：在读线程遍历一个链表期间，写线程对这个链表所做的结构性修改不影响读线程继续正常遍历这个链表。那么读 / 写线程之间就可以安全并发访问这个 ConcurrentHashMap。
-结构性修改操作包括 put，remove，clear。下面我们分别分析这三个操作。
+**2.结构性修改操作**： 实质上是对某个桶指向的链表做结构性修改。如果能够确保：在读线程遍历一个链表期间，写线程对这个链表所做的结构性修改不影响读线程继续正常遍历这个链表。那么读 / 写线程之间就可以安全并发访问这个 ConcurrentHashMap。<br/>
 
-
-clear 操作只是把 ConcurrentHashMap 中所有的桶“置空”，每个桶之前引用的链表依然存在，只是桶不再引用到这些链表（所有链表的结构并没有被修改）。正在遍历某个链表的读线程依然可以正常执行对该链表的遍历。
-
-从上面的代码清单“在 Segment 中执行具体的 put 操作”中，我们可以看出：put 操作如果需要插入一个新节点到链表中时 , 会在链表头部插入这个新节点。此时，链表中的原有节点的链接并没有被修改。也就是说：**插入新健 / 值对到链表中的操作不会影响读线程正常遍历这个链表**。
+> 从上面的代码清单“在 Segment 中执行具体的 put 操作”中，我们可以看出：put 操作如果需要插入一个新节点到链表中时, 会在链表头部插入这个新节点。此时，链表中的原有节点的链接并没有被修改。也就是说：插入新健 / 值对到链表中的操作不会影响读线程正常遍历这个链表。
 
 ## remove()方法
 
@@ -483,7 +490,7 @@ V remove(Object key, int hash, Object value) {
     }
 }
 ```
-和 get 操作一样，首先根据散列码找到具体的链表；**然后遍历这个链表找到要删除的节点；最后把待删除节点之后的所有节点原样保留在新链表中，把待删除节点之前的每个节点克隆到新链表中**。下面通过图例来说明 remove 操作。假设写线程执行 remove 操作，要删除链表的 C 节点，另一个读线程同时正在遍历这个链表。
+和 get 操作一样，首先**根据散列码找到具体的链表；然后遍历这个链表找到要删除的节点；最后把待删除节点之后的所有节点原样保留在新链表中，把待删除节点之前的每个节点克隆到新链表中**。<br/>下面通过图例来说明 remove 操作。假设写线程执行 remove 操作，要删除链表的 C 节点，另一个读线程同时正在遍历这个链表。
 
 执行删除之前的原链表：
 
@@ -504,18 +511,18 @@ V remove(Object key, int hash, Object value) {
 ###### 基于通常情形而优化
 在实际的应用中，散列表一般的应用场景是：**除了少数插入操作和删除操作外，绝大多数都是读取操作**，而且读操作在大多数时候都是成功的。正是基于这个前提，ConcurrentHashMap 针对读操作做了大量的优化。通过 **HashEntry 对象的不变性**和用 **volatile 型变量协调线程间的内存可见性**，使得 大多数时候，读操作不需要加锁就可以正确获得值。这个特性使得 ConcurrentHashMap 的并发性能在分离锁的基础上又有了近一步的提高。
 
-####### 总结
+###### 总结
 `ConcurrentHashMap 是一个并发散列映射表的实现，它允许完全并发的读取，并且支持给定数量的并发更新。`
-相比于 HashTable 和用同步包装器包装的 HashMap（Collections.synchronizedMap(new HashMap())），ConcurrentHashMap 拥有更高的并发性。在 HashTable 和由同步包装器包装的 HashMap 中，使用一个全局的锁来同步不同线程间的并发访问。**同一时间点，只能有一个线程持有锁，也就是说在同一时间点，只能有一个线程能访问容器**。这虽然保证多线程间的安全并发访问，但同时也导致对容器的访问变成串行化的了。
+相比于 **HashTable** 和用**同步包装器包装的 HashMap(Collections.synchronizedMap(new HashMap()))**，ConcurrentHashMap 拥有更高的并发性。在 HashTable 和由同步包装器包装的 HashMap 中，使用一个全局的锁来同步不同线程间的并发访问。**同一时间点，只能有一个线程持有锁，也就是说在同一时间点，只能有一个线程能访问容器**。这虽然保证多线程间的安全并发访问，但同时也导致对容器的访问变成**串行化**的了。
 
-在使用锁来协调多线程间并发访问的模式下，减小对锁的竞争可以有效提高并发性。有两种方式可以减小对锁的竞争：
-1. 减小请求同一个锁的频率。
+在使用锁来协调多线程间并发访问的模式下，减小对锁的竞争可以有效提高并发性。有两种方式可以减小对锁的竞争：<br/>
+1. 减小请求同一个锁的频率。<br/>
 2. 减少持有锁的时间。
 
-ConcurrentHashMap 的高并发性主要来自于三个方面：
-1. 用分离锁减小了请求同一个锁的频率,实现多个线程间的更深层次的共享访问。
-2. 用 HashEntery 对象的不变性来降低执行读操作的线程在遍历链表期间对加锁的需求。
-3. 通过对同一个 Volatile 变量的写 / 读访问，协调不同线程间读 / 写操作的内存可见性。
+ConcurrentHashMap 的高并发性主要来自于三个方面：<br/>
+1. 用分离锁减小了请求同一个锁的频率,实现多个线程间的更深层次的共享访问。<br/>
+2. 用 HashEntery 对象的不变性来降低执行读操作的线程在遍历链表期间对加锁的需求。<br/>
+3. 通过对同一个 Volatile 变量的写 / 读访问，协调不同线程间读 / 写操作的内存可见性。<br/>
 
 
 原文链接：  
