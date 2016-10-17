@@ -108,7 +108,7 @@ public static int generateSerialNumber(){
 上面代码中对nextSerialNum使用了volatile来修饰，根据前面“Happens-Before”法则的第三条Volatile变量法则，看似不同线程都会得到一个新的serialNumber。
 
 问题出在了 nextSerialNum++ 这条语句上，它不是一个原子化的，实际上是**read-modify-write**三项操作，这就有可能使得在线程1在write之前，线程2也访问到了nextSerialNum，造成了线程1和线程2得到一样的serialNumber。<br/>
-所以，在使用Volatile时，需要注意
+所以，在使用Volatile时，需要注意  
 1. 需不需要互斥；
 2. 对象状态的改变是不是原子化的。
 
@@ -142,7 +142,7 @@ public class LazySingleton {
 我想简单的用对象创建期间的实际场景来分析一下：（注意，这种场景是我个人的理解，所看的资料也是非官方的，不完全保证正确。如果发现不对请指出。
 
 假设线程1执行完(5)时，线程2正好执行到了(2) <br/>
-看看 new LazySingleton(); 这个语句的执行过程： 它不是一个原子操作，实际是由多个步骤，我们从我们关注的角度简化一下，简单的认为它主要有2步操作好了：
+看看 new LazySingleton(); 这个语句的执行过程： 它不是一个原子操作，实际是由多个步骤，我们从我们关注的角度简化一下，简单的认为它主要有2步操作好了：  
 1. 在内存中分配空间，并将引用指向该内存空间。
 2. 执行对象的初始化的逻辑(和操作)，完成对象的构建。
 
@@ -257,31 +257,171 @@ Segment继承了ReentrantLock，表明每个segment都可以当做一个锁。�
 看上去，单是这样就已经能大大提高多线程并发的性能了。还没完，继续看我们关注的get,put,remove这三个函数怎么保证数据同步的。
 
 
+## get()方法
+```
+public V get(Object key) {
+    int hash = hash(key); // throws NullPointerException if key null
+    return segmentFor(hash).get(key, hash);
+}
+```
+它**没有使用同步**控制，交给segment去找，再看Segment中的get方法：
+```
+//Count 变量的声明
+transient volatile int count;
+
+V get(Object key, int hash) {
+    if (count != 0) { // read-volatile // ①
+        HashEntry<K,V> e = getFirst(hash); 
+        while (e != null) {
+            if (e.hash == hash && key.equals(e.key)) {
+                V v = e.value;
+                if (v != null)  // ② 注意这里
+                    return v;
+                 return readValueUnderLock(e); // recheck
+            }
+            e = e.next;
+         }
+     }
+    return null;
+}
+```
+它也**没有使用锁**来同步，只是判断获取的entry的value是否为null，**为null时才使用加锁的方式再次去获取**。
+
+这个实现很微妙，没有锁同步的话，靠什么保证同步呢？我们一步步分析。
+
+第一步，先判断一下 count != 0；count变量**表示segment中存在entry的个数**。如果为0就不用找了。<br/>
+假设这个时候恰好另一个线程put或者remove了这个segment中的一个entry，会不会导致两个线程看到的count值不一致呢？<br/>
+看一下count变量的定义： **transient volatile int count;**<br/>
+它使用了volatile来修改。我们前文说过，Java5之后，JMM实现了对volatile的保证：对volatile域的写入操作happens-before于每一个后续对同一个域的读写操作。<br/>
+所以，每次判断count变量的时候，即使恰好其他线程改变了segment也会体现出来。<br/>
+
+第二步，获取到要该key所在segment中的索引地址，如果该地址有相同的hash对象，顺着链表一直比较下去找到该entry。当找到entry的时候，先做了一次比较： if(v != null) 在注释 ② 的地方。这是为何呢？
+
+考虑一下，如果这个时候，另一个线程恰好新增/删除了entry，或者改变了entry的value，会如何？
+
+先看一下HashEntry类结构。
+```
+static final class HashEntry<K,V> {
+    final K key;
+    final int hash;
+    volatile V value;
+    final HashEntry<K,V> next;
+    。。。
+}
+```
+除了 value，其它成员都是final修饰的，也就是说value可以被改变，其它都不可以改变，包括指向下一个HashEntry的next也不能被改变。（那删除一个entry时怎么办？后续会讲到。）
+
+## 1.在get代码的①和②之间，另一个线程新增了一个entry
+如果另一个线程新增的这个entry又恰好是我们要get的，这事儿就比较微妙了。
+
+下图大致描述了put 一个新的entry的过程。
 
 
 
 
+因为每个HashEntry中的next也是final的，**没法对链表最后一个元素增加一个后续entry**所以新增一个entry的实现方式只能**通过头结点来插入**了。
+
+newEntry对象是通过 new HashEntry(K k , V v, HashEntry next) 来创建的。如果另一个线程刚好new 这个对象时，当前线程来get它。因为没有同步，就可能会出现当前线程得到的newEntry对象是一个没有完全构造好的对象引用。
+
+回想一下我们之前讨论的DCL的问题，这里也一样，没有锁同步的话，new 一个对象对于多线程看到这个对象的状态是没有保障的，这里同样有可能一个线程new这个对象的时候还没有执行完构造函数就被另一个线程得到这个对象引用。
+所以才需要判断一下：if (v != null) 如果确实是一个不完整的对象，则使用锁的方式再次get一次。
+
+有没有可能会put进一个value为null的entry？ 不会的，已经做了检查，这种情况会抛出异常，所以 ②处的判断完全是出于对多线程下访问一个new出来的对象的状态检测。
+
+## 2.在get代码的①和②之间，另一个线程修改了一个entry的value
+value是用volitale修饰的，可以保证读取时获取到的是修改后的值。
+
+## 3.在get代码的①之后，另一个线程删除了一个entry
+假设我们的链表元素是：e1-> e2 -> e3 -> e4 我们要删除 e3这个entry，因为HashEntry中next的不可变，所以我们无法直接把e2的next指向e4，而是**将要删除的节点之前的节点复制一份，形成新的链表**。
+
+它的实现大致如下图所示：
 
 
 
+如果我们get的也恰巧是e3，可能我们顺着链表刚找到e1，这时另一个线程就执行了删除e3的操作，而我们线程还会继续沿着旧的链表找到e3返回。这里没有办法实时保证了。
+
+我们第①处就判断了count变量，它保障了在 ①处能看到其他线程修改后的。①之后到②之间，如果再次发生了其他线程再删除了entry节点，就没法保证看到最新的了。
+
+不过这也没什么关系，即使我们返回e3的时候，它被其他线程删除了，暴漏出去的e3也不会对我们新的链表造成影响。
+
+这其实是一种乐观设计，设计者**假设 ①之后到②之间 发生被其它线程增、删、改的操作可能性很小**，所以不采用同步设计，而是采用了事后（其它线程这期间也来操作，并且可能发生非安全事件）弥补的方式。<br/>
+而因为其他线程的“改”和“删”对我们的数据都不会造成影响，所以只有对“新增”操作进行了安全检查，就是②处的非null检查，如果确认不安全事件发生，则采用加锁的方式再次get。
+
+这样做减少了使用互斥锁对并发性能的影响。可能有人怀疑remove操作中复制链表的方式是否代价太大，这里我没有深入比较，不过既然Java5中这么实现，我想new一个对象的代价应该已经没有早期认为的那么严重。
+
+> 我们还需要知道一点，ConcurrentHashMap的迭代器不是Fast-Fail的方式，所以在迭代的过程中别其他线程添加/删除了元素，不会抛出异常，也不
+能体现出元素的改动。但也没有关系，因为每个entry的成员除了value都是final修饰的，暴漏出去也不会对其他元素造成影响。
+
+## put()方法
+> 对于put和remove操作，是使用锁同步(用分离锁实现多个线程间的并发写操作)来进行的，不过是用的ReentrantLock而不是synchronized，性能上要更高一些。
+
+在 ConcurrentHashMap 中，线程对映射表做读操作时，一般情况下不需要加锁就可以完成，对容器做结构性修改的操作才需要加锁。下面以 put 操作为例说明对 ConcurrentHashMap 做结构性修改的过程。
+
+首先，根据 key 计算出对应的 hash 值：
+```
+public V put(K key, V value) { 
+    if (value == null)          //ConcurrentHashMap 中不允许用 null 作为映射值
+        throw new NullPointerException(); 
+    int hash = hash(key.hashCode());        // 计算键对应的散列码
+    // 根据散列码找到对应的 Segment 
+    return segmentFor(hash).put(key, hash, value, false); 
+ }
+```
+然后，根据 hash 值找到对应的Segment 对象：
+```
+/** 
+ * 使用 key 的散列码来得到 segments 数组中对应的 Segment 
+ */ 
+final Segment<K,V> segmentFor(int hash) { 
+    // 将散列值右移 segmentShift 个位，并在高位填充 0 
+    // 然后把得到的值与 segmentMask 相“与”
+    // 从而得到 hash 值对应的 segments 数组的下标值
+    // 最后根据下标值返回散列码对应的 Segment 对象
+    return segments[(hash >>> segmentShift) & segmentMask]; 
+ }
+```
+最后，在这个 Segment 中执行具体的 put 操作：
+```
+V put(K key, int hash, V value, boolean onlyIfAbsent) { 
+    lock();  // 加锁，这里是**锁定某个 Segment 对象而非整个 ConcurrentHashMap** 
+    try { 
+        int c = count; 
+        if (c++ > threshold)     // 如果超过再散列的阈值
+            rehash();              // 执行再散列，table 数组的长度将扩充一倍
+
+        HashEntry<K,V>[] tab = table; 
+        // 把散列码值与 table 数组的长度减 1 的值相“与”
+        // 得到该散列码对应的 table 数组的下标值
+        int index = hash & (tab.length - 1); 
+        // 找到散列码对应的具体的那个桶
+        HashEntry<K,V> first = tab[index]; 
+
+        HashEntry<K,V> e = first; 
+        while (e != null && (e.hash != hash || !key.equals(e.key))) 
+            e = e.next; 
+            V oldValue; 
+            if (e != null) {            // 如果键 / 值对以经存在
+                oldValue = e.value; 
+                if (!onlyIfAbsent) 
+                    e.value = value;    // 设置 value 值
+            } else {                        // 键 / 值对不存在 
+                oldValue = null; 
+                ++modCount;         // 要添加新节点到链表中，所以 modCont 要加 1  
+                // 创建新节点，并添加到链表的头部 
+                tab[index] = new HashEntry<K,V>(key, hash, first, value); 
+                count = c;               // 写 count 变量
+            } 
+            return oldValue; 
+        } finally { 
+            unlock();                     // 解锁
+        } 
+    }
+}
+```
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+## remove()方法
 
 
 
