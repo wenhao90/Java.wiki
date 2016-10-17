@@ -10,7 +10,7 @@ ConcurrentHashMap是Java5中新增加的一个**线程安全**的Map集合，可
 ## Java 内存模型
 
 由于 ConcurrentHashMap 是建立在 Java 内存模型基础上的，为了更好的理解 ConcurrentHashMap，让我们首先来了解一下 Java 的内存模型。<br/>
-Java 语言的内存模型由一些规则组成，这些规则**确定线程对内存的访问如何排序以及何时可以确保它们对线程是可见的**。下面我们将分别介绍 Java 内存模型的重排序，内存可见性和 happens-before 关系。 
+Java 语言的内存模型由一些规则组成，这些规则**确定线程对内存的访问如何排序**以及**何时可以确保它们对线程是可见的**。下面我们将分别介绍 Java 内存模型的重排序，内存可见性和 happens-before 关系。 
 
 在解释规则前，先来看一段多线程访问数据的代码例子：
 ```
@@ -289,6 +289,11 @@ V get(Object key, int hash) {
 
 这个实现很微妙，没有锁同步的话，靠什么保证同步呢？我们一步步分析。
 
+协调读 - 写线程间的内存可见性的示意图：
+
+
+
+
 第一步，先判断一下 count != 0；count变量**表示segment中存在entry的个数**。如果为0就不用找了。<br/>
 假设这个时候恰好另一个线程put或者remove了这个segment中的一个entry，会不会导致两个线程看到的count值不一致呢？<br/>
 看一下count变量的定义： **transient volatile int count;**<br/>
@@ -399,36 +404,118 @@ V put(K key, int hash, V value, boolean onlyIfAbsent) {
         HashEntry<K,V> e = first; 
         while (e != null && (e.hash != hash || !key.equals(e.key))) 
             e = e.next; 
-            V oldValue; 
-            if (e != null) {            // 如果键 / 值对以经存在
-                oldValue = e.value; 
-                if (!onlyIfAbsent) 
-                    e.value = value;    // 设置 value 值
-            } else {                        // 键 / 值对不存在 
-                oldValue = null; 
-                ++modCount;         // 要添加新节点到链表中，所以 modCont 要加 1  
-                // 创建新节点，并添加到链表的头部 
-                tab[index] = new HashEntry<K,V>(key, hash, first, value); 
-                count = c;               // 写 count 变量
-            } 
-            return oldValue; 
-        } finally { 
-            unlock();                     // 解锁
+        
+        V oldValue; 
+        if (e != null) {            // 如果键 / 值对以经存在
+            oldValue = e.value; 
+            if (!onlyIfAbsent) 
+                e.value = value;    // 设置 value 值
+        } else {                        // 键 / 值对不存在 
+            oldValue = null; 
+            ++modCount;         // 要添加新节点到链表中，所以 modCont 要加 1  
+            // 创建新节点，并添加到链表的头部 
+            tab[index] = new HashEntry<K,V>(key, hash, first, value); 
+            count = c;               // 写 count 变量
         } 
+        return oldValue; 
+    } finally { 
+        unlock();                     // 解锁
     }
 }
 ```
+注意：这里的加锁操作是针对（键的 hash 值对应的）某个具体的 **Segment**，**锁定的是该 Segment 而不是整个 ConcurrentHashMap**。因为插入键 / 值对操作只是在这个 Segment 包含的某个桶中完成，不需要锁定整个ConcurrentHashMap。此时，其他写线程对另外 15 个Segment 的加锁并不会因为当前线程对这个 Segment 的加锁而阻塞。同时，所有读线程几乎不会因本线程的加锁而阻塞（除非读线程刚好读到这个 Segment 中某个 HashEntry 的 value 域的值为 null，此时需要加锁后重新读取该值）。<br/>
+相比较于 HashTable 和由同步包装器包装的 HashMap每次只能有一个线程执行读或写操作，ConcurrentHashMap 在并发访问性能上有了质的提高。在理想状态下，ConcurrentHashMap 可以支持 16 个线程执行并发写操作（如果并发级别设置为 16），及任意数量线程的读
+
+## 用 HashEntery 对象的不变性来降低读操作对加锁的需求
+
+在代码清单“HashEntry 类的定义”中我们可以看到，HashEntry 中的 **key，hash，next** 都声明为 **final 型**。这意味着，不能把节点添加到链接的中间和尾部，也不能在链接的中间和尾部删除节点。这个特性可以保证：在访问某个节点时，这个节点之后的链接不会被改变。这个特性可以**大大降低处理链表时的复杂性**。
+
+同时，HashEntry 类的 value 域被声明为 Volatile 型，Java 的内存模型可以保证：某个写线程对 value 域的写入马上可以被后续的某个读线程“看”到。在 ConcurrentHashMap 中，不允许用 null 作为键和值，当读线程读到某个 HashEntry 的 value 域的值为 null 时，便知道产生了冲突——发生了重排序现象，需要加锁后重新读入这个 value 值。这些特性互相配合，使得读线程即使在不加锁状态下，也能正确访问 ConcurrentHashMap。
+
+下面我们分别来分析线程写入的两种情形：对散列表做**非结构性修改**的操作和对散列表做**结构性修改**的操作。
+
+1.**非结构性修改操作**： 只是更改某个 HashEntry 的 value 域的值。  
+由于对 Volatile 变量的写入操作将与随后对这个变量的读操作进行同步。当一个写线程修改了某个 HashEntry 的 value 域后，另一个读线程读这个值域，Java 内存模型能够保证读线程读取的一定是更新后的值。所以，写线程对链表的非结构性修改能够被后续不加锁的读线程“看到”。
+
+2.结构性修改操作： 实质上是对某个桶指向的链表做结构性修改。如果能够确保：在读线程遍历一个链表期间，写线程对这个链表所做的结构性修改不影响读线程继续正常遍历这个链表。那么读 / 写线程之间就可以安全并发访问这个 ConcurrentHashMap。
+结构性修改操作包括 put，remove，clear。下面我们分别分析这三个操作。
 
 
+clear 操作只是把 ConcurrentHashMap 中所有的桶“置空”，每个桶之前引用的链表依然存在，只是桶不再引用到这些链表（所有链表的结构并没有被修改）。正在遍历某个链表的读线程依然可以正常执行对该链表的遍历。
+
+从上面的代码清单“在 Segment 中执行具体的 put 操作”中，我们可以看出：put 操作如果需要插入一个新节点到链表中时 , 会在链表头部插入这个新节点。此时，链表中的原有节点的链接并没有被修改。也就是说：**插入新健 / 值对到链表中的操作不会影响读线程正常遍历这个链表**。
 
 ## remove()方法
 
+下面来分析 remove 操作，先让我们来看看 remove 操作的源代码实现。
+```
+V remove(Object key, int hash, Object value) {
+    lock();
+    try {
+        int c = count - 1;
+        HashEntry<K,V>[] tab = table;
+        int index = hash & (tab.length - 1);
+        HashEntry<K,V> first = tab[index];
+        HashEntry<K,V> e = first;
+        while (e != null && (e.hash != hash || !key.equals(e.key)))
+            e = e.next;
+
+        V oldValue = null;
+        if (e != null) {
+            V v = e.value;
+            if (value == null || value.equals(v)) {
+                oldValue = v;
+                // All entries following removed node can stay
+                // in list, but all preceding ones need to be
+                // cloned.
+                ++modCount;
+                HashEntry<K,V> newFirst = e.next;
+                for (HashEntry<K,V> p = first; p != e; p = p.next)
+                    newFirst = new HashEntry<K,V>(p.key, p.hash, newFirst, p.value);
+                    
+                tab[index] = newFirst;
+                count = c; // write-volatile
+            }
+        }
+        return oldValue;
+    } finally {
+        unlock();
+    }
+}
+```
+和 get 操作一样，首先根据散列码找到具体的链表；**然后遍历这个链表找到要删除的节点；最后把待删除节点之后的所有节点原样保留在新链表中，把待删除节点之前的每个节点克隆到新链表中**。下面通过图例来说明 remove 操作。假设写线程执行 remove 操作，要删除链表的 C 节点，另一个读线程同时正在遍历这个链表。
+
+执行删除之前的原链表：
 
 
 
+执行删除之后的新链表：
 
 
 
+从上图可以看出，删除节点 C 之后的所有节点原样保留到新链表中；删除节点 C 之前的每个节点被克隆到新链表中，注意：**它们在新链表中的链接顺序被反转了。**<br/>
+在执行 remove 操作时，原始链表并没有被修改，也就是说：**读线程不会受同时执行 remove 操作的并发写线程的干扰。**<br/>
+
+> 综合上面的分析我们可以看出，写线程对某个链表的结构性修改不会影响其他的并发读线程对这个链表的遍历访问。
+
+
+## ConcurrentHashMap 实现高并发的总结
+
+###### 基于通常情形而优化
+在实际的应用中，散列表一般的应用场景是：**除了少数插入操作和删除操作外，绝大多数都是读取操作**，而且读操作在大多数时候都是成功的。正是基于这个前提，ConcurrentHashMap 针对读操作做了大量的优化。通过 **HashEntry 对象的不变性**和用 **volatile 型变量协调线程间的内存可见性**，使得 大多数时候，读操作不需要加锁就可以正确获得值。这个特性使得 ConcurrentHashMap 的并发性能在分离锁的基础上又有了近一步的提高。
+
+####### 总结
+`ConcurrentHashMap 是一个并发散列映射表的实现，它允许完全并发的读取，并且支持给定数量的并发更新。`
+相比于 HashTable 和用同步包装器包装的 HashMap（Collections.synchronizedMap(new HashMap())），ConcurrentHashMap 拥有更高的并发性。在 HashTable 和由同步包装器包装的 HashMap 中，使用一个全局的锁来同步不同线程间的并发访问。**同一时间点，只能有一个线程持有锁，也就是说在同一时间点，只能有一个线程能访问容器**。这虽然保证多线程间的安全并发访问，但同时也导致对容器的访问变成串行化的了。
+
+在使用锁来协调多线程间并发访问的模式下，减小对锁的竞争可以有效提高并发性。有两种方式可以减小对锁的竞争：
+1. 减小请求同一个锁的频率。
+2. 减少持有锁的时间。
+
+ConcurrentHashMap 的高并发性主要来自于三个方面：
+1. 用分离锁减小了请求同一个锁的频率,实现多个线程间的更深层次的共享访问。
+2. 用 HashEntery 对象的不变性来降低执行读操作的线程在遍历链表期间对加锁的需求。
+3. 通过对同一个 Volatile 变量的写 / 读访问，协调不同线程间读 / 写操作的内存可见性。
 
 
 原文链接：  
