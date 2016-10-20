@@ -111,3 +111,6 @@ public class Test {
 #### BlockingQueue阻塞队列方法
 #### Semaphore方法
 #### PipedInputStream / PipedOutputStream
+
+
+原文网址：https://my.oschina.net/hosee/blog/485121
