@@ -497,7 +497,8 @@ server = AsynchronousServerSocketChannel.open().bind( new InetSocketAddress (POR
 ```
 使用server上的accept方法
 ```
-public abstract <A> void accept(A attachment,CompletionHandler<AsynchronousSocketChannel,? super A> handler);
+public abstract <A> void accept(A attachment,
+        CompletionHandler<AsynchronousSocketChannel,? super A> handler);
 ```
 CompletionHandler为回调接口，当有客户端accept之后，就做handler中的事情。
 
