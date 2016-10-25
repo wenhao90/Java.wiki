@@ -66,18 +66,20 @@ D：a=1, b=4  //  b改变了，a未改变
 
 下图描述了JVM中主存和线程工作内存之间的交互：
 
-![内存交互](https://github.com/wenhao90/Java/blob/master/images/ConcurrentHashMap_srouce/3.JPG)
+![内存交互](https://github.com/wenhao90/Java/blob/master/images/ConcurrentHashMap_srouce/3.jpg)
 
-java语言规范(JLS)中对线程和主存互操作定义了6个行为，分别为`load，save，read，write，assign和use`，这些操作行为具有`原子性`，且相互依赖，有明确的调用先后顺序。这个细节也比较繁琐，我们暂不深入追究。先简单认为线程在修改一个变量时，先拷贝入线程工作内存中，在线程工作内存修改后再写回主存(Main Memery)中。
+java语言规范(JLS)中对线程和主存互操作定义了6个行为，分别为*load，save，read，write，assign和use*，这些操作行为`具有原子性，且相互依赖，有明确的调用先后顺序`。这个细节也比较繁琐，我们暂不深入追究。先简单认为线程在修改一个变量时，先拷贝入线程工作内存中，在线程工作内存修改后再写回主存(Main Memery)中。
 
-假设例子中Reording后顺序仍与代码中的顺序一致，那么接下来呢？有意思的事情就发生在`线程把Working Copy Memery中的变量写回Main Memery的时刻`。线程1把变量写回Main Memery的过程对线程2的可见性顺序也是无法保证的。<br/>
+假设例子中Reording后顺序仍与代码中的顺序一致，那么接下来呢？有意思的事情就发生在`线程把Working Copy Memery中的变量写回Main Memery的时刻`。线程1把变量写回Main Memery的过程对线程2的可见性顺序也是无法保证的。
+
 上面的列子，a=3; b=4; 这两个语句在 Working Copy Memery中执行后，写回主存的过程对于线程2来说同样可能出现先b=4；后a=3；这样的相反顺序。
 
-## 3. Happens-before 关系
+### 3. Happens-before 关系
 
-正因为上面的那些问题，JMM中一个重要问题就是：如何让多线程之间，对象的状态对于各线程的“可视性”是顺序一致的。它的解决方式就是 `Happens-before 规则`：
+正因为上面的那些问题，JMM中一个重要问题就是：`如何让多线程之间，对象的状态对于各线程的“可视性”是顺序一致的`。<br/>
+它的解决方式就是 `Happens-before 规则`：
 
-JMM为所有程序内部动作定义了一个偏序关系，叫做happens-before。要想保证执行动作B的线程看到动作A的结果（无论A和B是否发生在同一个线程中），A和B之间就必须满足happens-before关系。
+JMM为所有程序内部动作定义了一个*偏序关系*，叫做*happens-before*。要想保证执行动作B的线程看到动作A的结果（无论A和B是否发生在同一个线程中），A和B之间就必须满足happens-before关系。
 
 我们现在来看一下“Happens-before”规则都有哪些（摘自《Java并发编程实践》）：
 
