@@ -42,6 +42,7 @@ public class Singleton {
         return instance;
     }
 }
+```
 当使用
 ```
 System.out.println(Singleton.STATUS);
@@ -81,6 +82,7 @@ public class StaticSingleton {
         return SingletonHolder.instance;
     }
 }
+```
 由于加载一个类时，其内部类不会被加载。这样保证了只有调用getInstance()时才会产生实例，控制了生成实例的时间，实现了延迟加载。
 
 并且去掉了synchronized，让性能更优，用static来确保唯一性。
@@ -111,7 +113,7 @@ public final class Product {
     }
     ...
 }
-
+```
 Java中不变的模式的案例有(所有基础类型的包装类)：
 
 + java.lang.String
