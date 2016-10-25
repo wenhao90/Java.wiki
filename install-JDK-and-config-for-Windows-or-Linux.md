@@ -1,4 +1,4 @@
-我采用的是*jdk7*,可从[官网](http://www.oracle.com/technetwork/java/javase/downloads/jdk7-downloads-1880260.html), 下载需要的Windows/Linux版JDK。
+我采用的是 *jdk7*,可从[官网](http://www.oracle.com/technetwork/java/javase/downloads/jdk7-downloads-1880260.html), 下载需要的Windows/Linux版JDK。
 
 ## Windows版安装及配置
 
