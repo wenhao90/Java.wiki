@@ -68,6 +68,7 @@ D：a=1, b=4  //  b改变了，a未改变
 下图描述了JVM中主存和线程工作内存之间的交互：
 
 ![内存交互](https://github.com/wenhao90/Java/blob/master/images/ConcurrentHashMap_srouce/3.jpg)
+![内存交互](https://github.com/wenhao90/Java/blob/master/images/ConcurrentHashMap_srouce/3.jpg)
 
 java语言规范(JLS)中对线程和主存互操作定义了6个行为，分别为*load，save，read，write，assign和use*，这些操作行为`具有原子性，且相互依赖，有明确的调用先后顺序`。这个细节也比较繁琐，我们暂不深入追究。先简单认为线程在修改一个变量时，先拷贝入线程工作内存中，在线程工作内存修改后再写回主存(Main Memery)中。
 
